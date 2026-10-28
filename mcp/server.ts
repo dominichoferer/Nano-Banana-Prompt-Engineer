@@ -219,7 +219,16 @@ const server = new McpServer(
       + 'Freigestellt mit Schatten: Den Schatten NICHT vom Modell malen lassen (kommt fleckig), sondern '
       + 'freigestellt=true mit schatten_quelle="app" — das Werkzeug legt dann einen glatten Schatten darunter.\n'
       + 'Bilder werden standardmässig unter ~/Pictures/HERON AI Studio/<Datum>/ gespeichert; jedes Werkzeug '
-      + 'nennt die Pfade. Alle Texte an den Nutzer auf Deutsch.',
+      + 'nennt die Pfade. Alle Texte an den Nutzer auf Deutsch.\n'
+      + 'VOR dem ersten bild_generieren eines Auftrags: Was der Nutzer nicht selbst genannt hat, in EINER '
+      + 'Multiple-Choice-Rückfrage klären (AskUserQuestion bzw. das Auswahl-Werkzeug des Clients; gibt es keins, '
+      + 'als kurze nummerierte Auswahl im Text) — nur die fehlenden Punkte, Gesagtes nie nochmal fragen:\n'
+      + '1. Format (seitenverhaeltnis): 1:1 Quadrat · 4:5 Instagram-Post · 9:16 Story/Reel · 16:9 Querformat\n'
+      + '2. Qualität (aufloesung): 1K schnell/Entwurf · 2K Standard · 4K Druck/Großformat\n'
+      + '3. Modell (modelle): nb21 Nano Banana 2.1 (Standard, günstig) · pro Nano Banana Pro (mehr Detail) · '
+      + 'sunburst GPT Image 2.5 Sunburst (höchste Kontrolle, Text im Bild) · flare GPT Image 2.5 Flare\n'
+      + '4. Anzahl (varianten): 1 · 2 · 3 Varianten\n'
+      + 'Nachschärfen mit korrektur und weitere Durchgänge im selben Auftrag übernehmen die Wahl, ohne neu zu fragen.',
   },
 )
 
@@ -290,7 +299,9 @@ server.registerTool('bild_generieren', {
   title: 'Bild generieren',
   description: 'Erzeugt Bilder aus einem Prompt (am besten dem JSON aus prompt_schreiben) mit denselben Referenzbildern. '
     + 'Speichert jedes Bild als Datei, legt den gesendeten Prompt als .txt daneben und zeigt eine Vorschau. '
-    + 'Mit korrektur wird nachgeschärft: Der Prompt bleibt, die Korrektur kommt ans Ende.',
+    + 'Mit korrektur wird nachgeschärft: Der Prompt bleibt, die Korrektur kommt ans Ende. '
+    + 'Format, Qualität, Modell und Anzahl, die der Nutzer nicht genannt hat, vorher per Multiple Choice erfragen '
+    + '(siehe Server-Anweisungen) — nicht stillschweigend die Standardwerte nehmen.',
   inputSchema: {
     prompt: z.string().describe('Der Prompt — JSON aus prompt_schreiben oder eigener Text'),
     bilder: BILDER,
