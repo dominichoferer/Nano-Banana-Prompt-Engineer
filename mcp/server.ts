@@ -175,8 +175,8 @@ const BILDER = z.array(z.object({
   gesicht_lock: z.boolean().optional().describe('Gesicht dieses Bildes pixelgenau übernehmen'),
 })).max(16).default([]).describe('Referenzbilder. Reihenfolge ist egal — sortiert wird nach Rolle (ausgang, ziel, person), genau wie in der Web-App.')
 
-const MODELL = z.enum(['nb21', 'pro', 'flash', 'flare', 'sunburst', 'openai']).describe(
-  'nb21 = Nano Banana 2.1 (Standard, günstig, schnell) · pro = Nano Banana Pro · flash = Nano Banana 2 (abgekündigt) · '
+const MODELL = z.enum(['nb3', 'nb21', 'pro', 'flash', 'flare', 'sunburst', 'openai']).describe(
+  'nb3 = Nano Banana 3 (Standard, neueste Fassung, kann freistellen) · nb21 = Nano Banana 2.1 (günstig, schnell) · pro = Nano Banana Pro · flash = Nano Banana 2 (abgekündigt) · '
   + 'flare = GPT Image 2.5 Flare · sunburst = GPT Image 2.5 Sunburst (höchste Kontrolle) · openai = gpt-image-2')
 
 const SCHATTEN = z.enum(['keiner', 'kontakt', 'boden', 'spiegelung', 'kontakt_spiegelung'])
@@ -213,7 +213,8 @@ const server = new McpServer(
   {
     instructions:
       'HERON AI Studio: Prompts für Bildmodelle schreiben, Bilder generieren (Nano Banana, GPT Image), '
-      + 'Ergebnisse prüfen, Prompts optimieren und Schatten auf freigestellte Produkte legen.\n'
+      + 'Ergebnisse prüfen, Prompts optimieren, Schatten auf freigestellte Produkte legen und Bilder mit Nano Banana 3 '
+      + 'in Ebenen zerlegen (ebenen_zerlegen) und einzelne Ebenen ändern (ebene_bearbeiten).\n'
       + 'Üblicher Ablauf: prompt_schreiben → bild_generieren → (bild_pruefen) → bei Mängeln prompt_optimieren '
       + 'oder bild_generieren mit korrektur → bei freigestellten Produkten schatten_setzen.\n'
       + 'Freigestellt mit Schatten: Den Schatten NICHT vom Modell malen lassen (kommt fleckig), sondern '
@@ -225,7 +226,7 @@ const server = new McpServer(
       + 'als kurze nummerierte Auswahl im Text) — nur die fehlenden Punkte, Gesagtes nie nochmal fragen:\n'
       + '1. Format (seitenverhaeltnis): 1:1 Quadrat · 4:5 Instagram-Post · 9:16 Story/Reel · 16:9 Querformat\n'
       + '2. Qualität (aufloesung): 1K schnell/Entwurf · 2K Standard · 4K Druck/Großformat\n'
-      + '3. Modell (modelle): nb21 Nano Banana 2.1 (Standard, günstig) · pro Nano Banana Pro (mehr Detail) · '
+      + '3. Modell (modelle): nb3 Nano Banana 3 (Standard, neueste Fassung) · nb21 Nano Banana 2.1 (günstig) · pro Nano Banana Pro (mehr Detail) · '
       + 'sunburst GPT Image 2.5 Sunburst (höchste Kontrolle, Text im Bild) · flare GPT Image 2.5 Flare\n'
       + '4. Anzahl (varianten): 1 · 2 · 3 Varianten\n'
       + 'Nachschärfen mit korrektur und weitere Durchgänge im selben Auftrag übernehmen die Wahl, ohne neu zu fragen.',
@@ -305,11 +306,11 @@ server.registerTool('bild_generieren', {
   inputSchema: {
     prompt: z.string().describe('Der Prompt — JSON aus prompt_schreiben oder eigener Text'),
     bilder: BILDER,
-    modelle: z.array(MODELL).min(1).default(['nb21']).describe('Jedes Modell rechnet denselben Auftrag'),
+    modelle: z.array(MODELL).min(1).default(['nb3']).describe('Jedes Modell rechnet denselben Auftrag'),
     aufloesung: z.enum(['1K', '2K', '4K', 'auto']).default('2K').describe('auto nur bei GPT-Modellen'),
     seitenverhaeltnis: z.string().default('1:1').describe('z. B. 1:1, 16:9, 9:16, 4:3, 3:4, 4:5, 5:4; GPT zusätzlich 3:2, 2:3; auto'),
     ausgabeformat: z.enum(['auto', 'png', 'jpeg']).default('auto').describe('Nur GPT-Modelle'),
-    freigestellt: z.boolean().default(false).describe('Transparenter Hintergrund — nur flare und sunburst'),
+    freigestellt: z.boolean().default(false).describe('Transparenter Hintergrund — nur nb3, flare und sunburst'),
     produktfoto: z.boolean().default(false).describe('Produkttreue-Klausel ans Ende (Bohrungen, Oberfläche, Gravuren exakt)'),
     schatten: SCHATTEN.optional().describe('Schatten/Spiegelung. Ohne Angabe: aus dem Prompt abgeleitet, falls produktfoto'),
     schatten_quelle: z.enum(['app', 'modell']).default('app')
@@ -329,9 +330,9 @@ server.registerTool('bild_generieren', {
   },
 }, async (a) => {
   try {
-    const transparenzOk = a.modelle.every((m) => m === 'flare' || m === 'sunburst')
+    const transparenzOk = a.modelle.every((m) => m === 'nb3' || m === 'flare' || m === 'sunburst')
     if (a.freigestellt && !transparenzOk) {
-      throw new Error('Freigestellt können nur flare und sunburst — für Nano Banana bitte freigestellt=false.')
+      throw new Error('Freigestellt können nur nb3, flare und sunburst — für ältere Nano-Banana-Modelle bitte freigestellt=false.')
     }
     const refs = await referenzen(a.bilder as BildEintrag[])
     const schattenArt: SchattenArt | null = a.schatten
@@ -528,6 +529,115 @@ server.registerTool('schatten_setzen', {
       art: a.art, staerke: a.staerke, weichheit: a.weichheit, laenge: a.laenge, schleierEntfernen: a.schleier_entfernen,
     })
     return { content: [text(`Gespeichert: ${ziel}`), bild(await vorschau(ziel))] }
+  } catch (e) {
+    return fehler(e)
+  }
+})
+
+// ── Ebenen (Nano Banana 3) ──────────────────────────────────────────────────
+
+interface EbeneAntwort { bild: string; x: number; y: number; breite: number; hoehe: number }
+
+/** Zugeschnittene Ebene wieder auf die volle Leinwand setzen — fürs Speichern als PNG. */
+function aufVolleLeinwand(e: EbeneAntwort, w: number, h: number): Buffer {
+  const teil = PNG.sync.read(Buffer.from(e.bild.split(',', 2)[1], 'base64'))
+  if (teil.width === w && teil.height === h) return PNG.sync.write(teil)
+  const voll = new PNG({ width: w, height: h })
+  voll.data.fill(0)
+  const bw = Math.min(teil.width, w - e.x), bh = Math.min(teil.height, h - e.y)
+  if (bw > 0 && bh > 0) PNG.bitblt(teil, voll, 0, 0, bw, bh, e.x, e.y)
+  return PNG.sync.write(voll)
+}
+
+const RATIO_LISTE: Array<[string, number]> = [
+  ['1:1', 1], ['16:9', 16 / 9], ['9:16', 9 / 16], ['4:3', 4 / 3], ['3:4', 3 / 4], ['4:5', 4 / 5], ['5:4', 5 / 4],
+]
+async function formatVon(pfad: string): Promise<string> {
+  const { stdout } = await run('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', pfadAuf(pfad)])
+  const w = Number(/pixelWidth: (\d+)/.exec(stdout)?.[1] ?? 1), h = Number(/pixelHeight: (\d+)/.exec(stdout)?.[1] ?? 1)
+  const r = w / h
+  return RATIO_LISTE.reduce((b, k) => Math.abs(Math.log(k[1] / r)) < Math.abs(Math.log(b[1] / r)) ? k : b)[0]
+}
+
+server.registerTool('ebenen_zerlegen', {
+  title: 'In Ebenen zerlegen',
+  description: 'Zerlegt ein Bild mit Nano Banana 3 in 3–6 deckungsgleiche Ebenen: Ebene 00 = Hintergrund (Lücken aufgefüllt), '
+    + 'darüber je ein freigestelltes Element als PNG in voller Leinwandgrösse. Mit art="svg" stattdessen eine editierbare '
+    + 'SVG-Datei (Gruppen, echte Texte) — für Grafiken und Plakate. Lage/Grösse trifft das Modell nicht immer pixelgenau. '
+    + 'Einzelne Ebenen danach mit ebene_bearbeiten ändern.',
+  inputSchema: {
+    bild: z.string().describe('Pfad zum Bild'),
+    anzahl: z.number().int().min(3).max(6).default(4),
+    hinweis: z.string().default('').describe('Was getrennt werden soll, z. B. "Person, Produkt, Logo"'),
+    art: z.enum(['png', 'svg']).default('png'),
+    aufloesung: z.enum(['1K', '2K', '4K']).default('2K'),
+    ausgabe_ordner: z.string().optional(),
+  },
+}, async (a) => {
+  try {
+    const quelle = await bildteil(a.bild, a.aufloesung === '1K' ? 1024 : 2048)
+    const d = await postJson<{ ebenen?: EbeneAntwort[]; breite?: number; hoehe?: number; svg?: string }>('/api/ebenen', {
+      bild: `data:${quelle.mimeType};base64,${quelle.data}`,
+      anzahl: a.anzahl, hinweis: a.hinweis, art: a.art,
+      aspectRatio: await formatVon(a.bild), resolution: a.aufloesung,
+    })
+    const ordner = path.join(await ausgabeOrdner(a.ausgabe_ordner),
+      `${path.basename(a.bild).replace(/\.[^.]+$/, '')}_ebenen_${zeitstempel()}`)
+    await mkdir(ordner, { recursive: true })
+    if (a.art === 'svg') {
+      const datei = path.join(ordner, 'ebenen.svg')
+      await writeFile(datei, d.svg ?? '')
+      return { content: [text(`SVG gespeichert: ${datei}`)] }
+    }
+    const ebenen = d.ebenen ?? []
+    const w = d.breite ?? ebenen[0]?.breite ?? 0, h = d.hoehe ?? ebenen[0]?.hoehe ?? 0
+    const zeilen: string[] = [`${ebenen.length} Ebenen (${w}×${h}) in ${ordner}`]
+    for (const [i, e] of ebenen.entries()) {
+      const datei = path.join(ordner, `${String(i).padStart(2, '0')}_${i === 0 ? 'hintergrund' : `ebene${i}`}.png`)
+      await writeFile(datei, aufVolleLeinwand(e, w, h))
+      zeilen.push(`${i === 0 ? 'Hintergrund' : `Ebene ${i}`}: ${datei}`)
+    }
+    const kontakt = await Promise.all(ebenen.slice(0, 6).map((_, i) =>
+      vorschau(path.join(ordner, `${String(i).padStart(2, '0')}_${i === 0 ? 'hintergrund' : `ebene${i}`}.png`), 512)))
+    return { content: [text(zeilen.join('\n')), ...kontakt.map(bild)] }
+  } catch (e) {
+    return fehler(e)
+  }
+})
+
+server.registerTool('ebene_bearbeiten', {
+  title: 'Ebene bearbeiten',
+  description: 'Ändert EINE Ebene aus ebenen_zerlegen mit Nano Banana 3 (umfärben, ersetzen, Text ändern …) — Lage, Grösse '
+    + 'und Transparenz bleiben, der Rest des Bildes wird nicht angefasst. Mit neu=true entsteht stattdessen ein neues, '
+    + 'freigestelltes Element passend zum Gesamtbild. Ergebnis als PNG in voller Leinwandgrösse.',
+  inputSchema: {
+    ebene: z.string().optional().describe('Pfad zur Ebenen-PNG (volle Leinwand). Nicht nötig bei neu=true'),
+    gesamtbild: z.string().optional().describe('Pfad zum Gesamtbild — Bezug für Licht und Perspektive; Pflicht bei neu=true'),
+    anweisung: z.string().describe('Was sich ändern soll'),
+    hintergrund: z.boolean().default(false).describe('true, wenn die Ebene der Hintergrund (Ebene 00) ist'),
+    neu: z.boolean().default(false),
+    aufloesung: z.enum(['1K', '2K', '4K']).default('2K'),
+    ziel: z.string().optional().describe('Zielpfad; Standard: neben der Ebene mit Suffix _bearbeitet'),
+  },
+}, async (a) => {
+  try {
+    if (!a.neu && !a.ebene) throw new Error('ebene fehlt')
+    if (a.neu && !a.gesamtbild) throw new Error('Für neu=true wird gesamtbild gebraucht')
+    const bezug = a.ebene ?? a.gesamtbild!
+    const kante = a.aufloesung === '1K' ? 1024 : 2048
+    const ebene = a.ebene ? await bildteil(a.ebene, kante) : undefined
+    const gesamt = a.gesamtbild ? await bildteil(a.gesamtbild, 1024) : undefined
+    const d = await postJson<EbeneAntwort & { leinwandBreite?: number; leinwandHoehe?: number }>('/api/ebene-bearbeiten', {
+      ebene: ebene ? `data:${ebene.mimeType};base64,${ebene.data}` : undefined,
+      gesamtbild: gesamt ? `data:${gesamt.mimeType};base64,${gesamt.data}` : undefined,
+      anweisung: a.anweisung, hintergrund: a.hintergrund, neu: a.neu,
+      aspectRatio: await formatVon(bezug), resolution: a.aufloesung,
+    })
+    const ziel = a.ziel
+      ? path.resolve(a.ziel.replace(/^~(?=$|\/)/, homedir()))
+      : pfadAuf(bezug).replace(/\.[^.]+$/, a.neu ? '_neue_ebene.png' : '_bearbeitet.png')
+    await writeFile(ziel, aufVolleLeinwand(d, d.leinwandBreite ?? d.breite, d.leinwandHoehe ?? d.hoehe))
+    return { content: [text(`Gespeichert: ${ziel}`), bild(await vorschau(ziel, 768))] }
   } catch (e) {
     return fehler(e)
   }

@@ -7,6 +7,7 @@ import { pruefeErgebnis } from '../server/pruefung.js'
 import { optimierePrompt } from '../server/optimieren.js'
 import { analyzeImages } from '../server/analyze.js'
 import { generateImage } from '../server/generate.js'
+import { zerlegeInEbenen, bearbeiteEbene } from '../server/ebenen.js'
 
 const app = express()
 
@@ -40,7 +41,7 @@ app.post('/api/analyze', requireAuth, upload.array('images', 10), analyzeImages)
 // ── Generieren ──────────────────────────────────────────────────────────────
 //
 // Auch hier stand eine zweite, vollständige Kopie von server/generate.ts —
-// eigene Modellliste, eigene Aufrufe. Neue Modelle (zuletzt Nano Banana 2.1)
+// eigene Modellliste, eigene Aufrufe. Neue Modelle (zuletzt Nano Banana 3)
 // mussten an beiden Stellen nachgetragen werden; wer eine vergass, hatte lokal
 // ein Modell, das es im Betrieb nicht gab. Jetzt gibt es nur eine Fassung.
 app.post('/api/generate', requireAuth, generateImage)
@@ -53,5 +54,9 @@ app.post('/api/bild-holen', requireAuth, holeBild)
 app.post('/api/pruefen', requireAuth, pruefeErgebnis)
 // Den Prompt selbst verbessern, wenn ein Ergebnis nicht getaugt hat.
 app.post('/api/optimieren', requireAuth, optimierePrompt)
+// Ein Bild in Ebenen zerlegen (Nano Banana 3) — zum Weiterbearbeiten.
+app.post('/api/ebenen', requireAuth, zerlegeInEbenen)
+// Eine einzelne Ebene ändern oder eine neue hinzufügen.
+app.post('/api/ebene-bearbeiten', requireAuth, bearbeiteEbene)
 
 export default app

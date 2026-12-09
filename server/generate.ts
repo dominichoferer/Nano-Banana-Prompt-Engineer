@@ -12,7 +12,7 @@ interface OpenAIImageResponse {
   error?: { message: string; type?: string; code?: string }
 }
 
-type GenModel = 'flare' | 'sunburst' | 'openai' | 'pro' | 'flash' | 'nb21'
+type GenModel = 'flare' | 'sunburst' | 'openai' | 'pro' | 'flash' | 'nb21' | 'nb3'
 type OpenAIFormat = 'auto' | 'png' | 'jpeg' | 'webp'
 
 interface GenerateBody {
@@ -21,7 +21,7 @@ interface GenerateBody {
   resolution?: string
   model?: GenModel
   outputFormat?: OpenAIFormat
-  /** Freigestellt ausgeben. Können nur die gpt-image-2.5-Modelle. */
+  /** Freigestellt ausgeben. Können die gpt-image-2.5-Modelle und Nano Banana 3. */
   transparent?: boolean
   referenceImages?: Array<{ mimeType: string; data: string }>
 }
@@ -56,6 +56,7 @@ const MODEL_LABELS: Record<GenModel, string> = {
   pro:      'Nano Banana Pro (Gemini 3 Pro)',
   flash:    'Nano Banana 2 (Gemini 3.1 Flash)',
   nb21:     'Nano Banana 2.1',
+  nb3:      'Nano Banana 3',
   openai:   'ChatGPT Image (gpt-image-2)',
   flare:    'GPT Image 2.5 Flare',
   sunburst: 'GPT Image 2.5 Sunburst',
@@ -252,6 +253,93 @@ async function callGemini(
   }
 }
 
+// ── Nano Banana 3 (Interactions-API) ────────────────────────────────────────
+//
+// Nano Banana 3 (seit 8.12.2026) läuft über Googles neuen Endpunkt
+// /v1beta/interactions statt über generateContent: Felder in snake_case,
+// Bilder als `{ type: 'image', mime_type, data }`, die Antwort in `steps[]`
+// statt `candidates[]`. Neu gegenüber 2.1: echte Freistellung (Alphakanal)
+// und das Zerlegen in Ebenen — beides hängt an diesem Aufruf.
+
+export const NB3_MODEL_ID = 'gemini-nano-banana-3'
+
+interface InteractionsResponse {
+  steps?: Array<{
+    type?: string
+    content?: Array<{ type?: string; text?: string; data?: string; mime_type?: string }>
+  }>
+  error?: { message: string; code?: number }
+}
+
+export interface Nb3Anfrage {
+  bilder: Array<{ mimeType: string; data: string }>
+  text: string
+  /** Wird zu `response_format`; leere Felder bleiben weg. */
+  format: { aspect_ratio?: string; image_size?: string; mime_type?: string; background?: string }
+  generationConfig?: Record<string, unknown>
+  signal: AbortSignal
+}
+
+/** Ein Aufruf an Nano Banana 3. Liefert ALLE Bilder der Antwort, in Reihenfolge. */
+export async function rufeNb3(a: Nb3Anfrage): Promise<Array<{ mimeType: string; data: string }>> {
+  const apiKey = process.env.GOOGLE_AI_API_KEY
+  if (!apiKey) throw new Error('GOOGLE_AI_API_KEY not configured')
+
+  const format = Object.fromEntries(Object.entries(a.format).filter(([, w]) => w))
+  const fetchRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey, 'Api-Revision': '2026-05-20' },
+    signal: a.signal,
+    body: JSON.stringify({
+      model: NB3_MODEL_ID,
+      input: [
+        ...a.bilder.map((b) => ({ type: 'image', mime_type: b.mimeType, data: b.data })),
+        { type: 'text', text: a.text },
+      ],
+      response_modalities: ['text', 'image'],
+      ...(a.generationConfig ? { generation_config: a.generationConfig } : {}),
+      response_format: { type: 'image', ...format },
+    }),
+  })
+
+  const data = await fetchRes.json().catch(() => ({})) as InteractionsResponse
+  if (!fetchRes.ok) throw new Error(data.error?.message || `Gemini API error ${fetchRes.status}`)
+
+  const bilder: Array<{ mimeType: string; data: string }> = []
+  for (const step of data.steps ?? []) {
+    if (step.type !== 'model_output') continue
+    for (const teil of step.content ?? []) {
+      if (teil.type === 'image' && teil.data) {
+        bilder.push({ mimeType: teil.mime_type ?? detectMime(teil.data), data: teil.data })
+      }
+    }
+  }
+  if (bilder.length === 0) throw new Error('No image returned from Nano Banana 3')
+  return bilder
+}
+
+async function callNb3(body: GenerateBody, signal: AbortSignal): Promise<{ image: string; prompt: string }> {
+  const isAutoRatio = body.aspectRatio === 'auto'
+  const nativeRatio = !isAutoRatio && body.aspectRatio && GEMINI_RATIOS.has(body.aspectRatio)
+  const ratioHint = !isAutoRatio && body.aspectRatio && !nativeRatio ? `, ${body.aspectRatio} aspect ratio` : ''
+  const prompt = [body.prompt.trim(), ratioHint].filter(Boolean).join(', ')
+  // Freigestellt geht nur als PNG — JPEG mit Transparenz lehnt die API mit 400 ab.
+  const transparent = Boolean(body.transparent)
+  console.log(`[nb3] ratio=${body.aspectRatio} resolution=${body.resolution} transparent=${transparent} refs=${body.referenceImages?.length ?? 0}`)
+
+  const [bild] = await rufeNb3({
+    bilder: body.referenceImages ?? [],
+    text: prompt,
+    format: {
+      aspect_ratio: nativeRatio ? body.aspectRatio : undefined,
+      image_size: body.resolution === '1K' || body.resolution === '4K' ? body.resolution : '2K',
+      ...(transparent ? { background: 'transparent', mime_type: 'image/png' } : {}),
+    },
+    signal,
+  })
+  return { image: `data:${bild.mimeType};base64,${bild.data}`, prompt }
+}
+
 // ── Route handler ───────────────────────────────────────────────────────────
 
 export async function generateImage(req: Request, res: Response) {
@@ -264,11 +352,11 @@ export async function generateImage(req: Request, res: Response) {
     // drin, landete er stillschweigend bei Gemini und der Nutzer bekam ein Bild
     // (und eine Rechnung) vom falschen Anbieter, ohne dass irgendwo ein Fehler
     // auftauchte. Kommt ein Modell dazu, gehört es HIER hinein.
-    const ALLE_MODELLE: GenModel[] = ['flare', 'sunburst', 'openai', 'pro', 'flash', 'nb21']
+    const ALLE_MODELLE: GenModel[] = ['flare', 'sunburst', 'openai', 'pro', 'flash', 'nb21', 'nb3']
     const gewuenscht = body.model as GenModel | undefined
     const modelKey: GenModel = ALLE_MODELLE.includes(gewuenscht as GenModel)
       ? (gewuenscht as GenModel)
-      : 'nb21'
+      : 'nb3'
     if (gewuenscht && gewuenscht !== modelKey) {
       console.warn(`[generate] unbekanntes Modell "${gewuenscht}" — Rückfall auf ${modelKey}`)
     }
@@ -280,6 +368,8 @@ export async function generateImage(req: Request, res: Response) {
     try {
       const result = istOpenAI(modelKey)
         ? await callOpenAI(body, abortController.signal, modelKey)
+        : modelKey === 'nb3'
+        ? await callNb3(body, abortController.signal)
         : await callGemini(body, abortController.signal, modelKey)
 
       res.json({

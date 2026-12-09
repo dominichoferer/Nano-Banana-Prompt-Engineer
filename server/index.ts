@@ -6,6 +6,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { analyzeImages } from './analyze.js'
 import { generateImage } from './generate.js'
+import { zerlegeInEbenen, bearbeiteEbene } from './ebenen.js'
 import { holeBild } from './bildholen.js'
 import { pruefeErgebnis } from './pruefung.js'
 import { optimierePrompt } from './optimieren.js'
@@ -49,6 +50,10 @@ app.post('/api/bild-holen', requireAuth, holeBild)
 app.post('/api/pruefen', requireAuth, pruefeErgebnis)
 // Den Prompt selbst verbessern, wenn ein Ergebnis nicht getaugt hat.
 app.post('/api/optimieren', requireAuth, optimierePrompt)
+// Ein Bild in Ebenen zerlegen (Nano Banana 3) — zum Weiterbearbeiten.
+app.post('/api/ebenen', requireAuth, zerlegeInEbenen)
+// Eine einzelne Ebene ändern oder eine neue hinzufügen.
+app.post('/api/ebene-bearbeiten', requireAuth, bearbeiteEbene)
 
 // Serve React build in production
 const clientBuildPath = path.join(__dirname, '../client')
@@ -60,7 +65,7 @@ app.get('*', (_req, res) => {
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3001
 
 app.listen(PORT, () => {
-  console.log(`🍌 Nano Banana Prompt Engineer`)
+  console.log(`🍌 HERON AI Studio`)
   console.log(`   Server running on http://localhost:${PORT}`)
   if (!process.env.ANTHROPIC_API_KEY) {
     console.warn('   ⚠️  ANTHROPIC_API_KEY not set — prompt analysis will fail')

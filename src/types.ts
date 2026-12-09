@@ -61,7 +61,7 @@ export const MOCKUP_TYPES: MockupTypeDef[] = [
 
 // ── Image-generation model config ────────────────────────────────────────────
 
-export type GenModel = 'flare' | 'sunburst' | 'openai' | 'pro' | 'flash' | 'nb21'
+export type GenModel = 'flare' | 'sunburst' | 'openai' | 'pro' | 'flash' | 'nb21' | 'nb3'
 
 /** Anbieter-Familie. Die Oberfläche zeigt zwei Schalter, je einen pro Familie. */
 export type GenFamilie = 'gpt' | 'nano'
@@ -126,6 +126,16 @@ export const GEN_MODELS: GenModelDef[] = [
     preis: { '1K': 'ca. $0.09', '2K': 'ca. $0.36', '4K': 'ca. $0.71' },
   },
   {
+    // Seit 8.12.2026, über Googles neue Interactions-API. Preise nach $30 je
+    // 1 Mio. Bild-Token (1K 1 120, 2K 1 680, 4K 3 780 Token) — aus einer
+    // Drittquelle, deshalb „ca.". Neu: echte Freistellung und das Zerlegen in
+    // Ebenen (siehe server/ebenen.ts). Gemessen: 1K ohne Referenz rund 20 s.
+    id: 'nb3', familie: 'nano', label: 'Nano Banana 3',
+    hint: 'gemini-nano-banana-3', ratios: GEMINI_RATIOS,
+    staerke: 'Neueste Fassung — kann freistellen und Bilder in bearbeitbare Ebenen zerlegen, Preis wie 2.1',
+    preis: { '1K': 'ca. $0.034', '2K': 'ca. $0.05', '4K': 'ca. $0.113' },
+  },
+  {
     // Seit 6.10.2026. Preise nach $30 je 1 Mio. Bild-Token (halb so viel wie
     // Nano Banana 2) — aus einer Drittquelle, nicht aus Googles eigener
     // Preisliste, deshalb „ca.". Dazu kommen Denk-Token ($7.50 je 1 Mio.),
@@ -170,15 +180,16 @@ export const GEN_FAMILIEN: GenFamilieDef[] = [
   {
     id: 'nano', label: 'Nano Banana',
     koennen: 'Deutlich günstiger und meist schneller, stark bei Licht, Farbe und '
-      + 'fotografischer Anmutung. Verträgt viele Referenzbilder auf einmal. Kein '
-      + 'transparenter Hintergrund.',
+      + 'fotografischer Anmutung. Verträgt viele Referenzbilder auf einmal. '
+      + 'Transparenter Hintergrund und Ebenen nur mit Nano Banana 3.',
     preis: 'ca. $0.034 bis $0.24 je Bild',
   },
 ]
 
-// Nano Banana 2.1 ist beim Öffnen angehakt — neueste Fassung, halber Preis.
+// Nano Banana 3 ist beim Öffnen angehakt — neueste Fassung, Preis wie 2.1.
 // Schaltet man GPT Image dazu, steht dort Flare bereit.
-export const STANDARD_MODELL: GenModel = 'nb21'
+export const STANDARD_MODELL: GenModel = 'nb3'
+export const STANDARD_NANO: GenModel = 'nb3'
 export const STANDARD_GPT: GenModel = 'flare'
 
 const GPT_MODELLE: GenModel[] = ['flare', 'sunburst', 'openai']
@@ -192,9 +203,9 @@ export function familieVon(id: GenModel): GenFamilie {
   return istGpt(id) ? 'gpt' : 'nano'
 }
 
-/** Nur gpt-image-2.5 kann freigestellt ausgeben. */
+/** Freigestellt ausgeben können gpt-image-2.5 und Nano Banana 3. */
 export function kannTransparenz(id: GenModel): boolean {
-  return id === 'flare' || id === 'sunburst'
+  return id === 'flare' || id === 'sunburst' || id === 'nb3'
 }
 
 export function modellDef(id: GenModel): GenModelDef {
@@ -210,6 +221,8 @@ const DAUER: Record<GenModel, Record<'1K' | '2K' | '4K', [number, number]>> = {
   flash:  { '1K': [15, 30], '2K': [20, 45], '4K': [35, 70] },
   // Gemessen: 2K ohne Referenzbild 24 s. Mit Referenzen eher mehr.
   nb21:   { '1K': [15, 35], '2K': [20, 50], '4K': [35, 80] },
+  // Gemessen: 1K ohne Referenz rund 20 s. 2K/4K geschätzt.
+  nb3:    { '1K': [15, 35], '2K': [20, 55], '4K': [40, 100] },
   pro:    { '1K': [25, 60], '2K': [30, 90], '4K': [40, 110] },
   openai: { '1K': [25, 50], '2K': [45, 90], '4K': [110, 180] },
   // Nicht gemessen, sondern aus der Ankündigung abgeleitet: Flare nennt „50 %

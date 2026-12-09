@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { GenerationStatus, GenModel } from '../types'
 import { GEN_MODELS, ratiosForModel } from '../types'
+import EbenenStudio from './EbenenStudio'
 
 interface Props {
   imageDataUrl: string | null
@@ -11,6 +12,8 @@ interface Props {
   model?: GenModel
   aspectRatio?: string
   onClear?: () => void
+  /** Ein in den Ebenen bearbeitetes Bild als neues Ergebnis setzen. */
+  onBildErsetzen?: (url: string) => void
 }
 
 // ── Shooting Simulation ───────────────────────────────────────────────────────
@@ -366,7 +369,7 @@ function ShootingPanel({ imageDataUrl, model, aspectRatio }: {
 
 // ── GeneratedImage ────────────────────────────────────────────────────────────
 
-export default function GeneratedImage({ imageDataUrl, status, error, prompt, activeModel, model, aspectRatio, onClear }: Props) {
+export default function GeneratedImage({ imageDataUrl, status, error, prompt, activeModel, model, aspectRatio, onClear, onBildErsetzen }: Props) {
   const downloadImage = () => {
     if (!imageDataUrl) return
     const a = document.createElement('a')
@@ -498,6 +501,11 @@ export default function GeneratedImage({ imageDataUrl, status, error, prompt, ac
           model={model}
           aspectRatio={aspectRatio}
         />
+      )}
+
+      {/* Ebenen — Nano Banana 3 zerlegt das Ergebnis, jede Ebene einzeln bearbeitbar */}
+      {imageDataUrl && status === 'done' && (
+        <EbenenStudio imageDataUrl={imageDataUrl} onUebernehmen={onBildErsetzen} />
       )}
     </div>
   )

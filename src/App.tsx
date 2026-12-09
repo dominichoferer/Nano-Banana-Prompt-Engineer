@@ -4,7 +4,7 @@ import PromptDisplay from './components/PromptDisplay'
 import GeneratedImage from './components/GeneratedImage'
 import type { UploadedImage, AnalysisStatus, GenerationStatus, PromptMode, FocusArea, MockupType, GenModel, GenFamilie, OpenAIFormat } from './types'
 import { CHANGE_AREAS, MOCKUP_TYPES, GEN_MODELS, GEN_FAMILIEN, OPENAI_FORMATS, ratiosForModel,
-  STANDARD_MODELL, STANDARD_GPT, istGpt, familieVon, kannTransparenz, modellDef } from './types'
+  STANDARD_MODELL, STANDARD_GPT, STANDARD_NANO, istGpt, familieVon, kannTransparenz, modellDef } from './types'
 import type { RefRolle } from './referenzen'
 import { begrenze } from './referenzen'
 import { willGesichtLock } from './identitaet'
@@ -673,7 +673,7 @@ function JobPanel({
   const [aktiveFamilien, setAktiveFamilien] = useState<GenFamilie[]>(
     () => ausVorlage<GenFamilie[]>(v, 'aktiveFamilien', [familieVon(STANDARD_MODELL)]))
   const [familienModell, setFamilienModell] = useState<Record<GenFamilie, GenModel>>(
-    () => ausVorlage<Record<GenFamilie, GenModel>>(v, 'familienModell', { gpt: STANDARD_GPT, nano: 'nb21' }))
+    () => ausVorlage<Record<GenFamilie, GenModel>>(v, 'familienModell', { gpt: STANDARD_GPT, nano: STANDARD_NANO }))
   // Reihenfolge kommt aus GEN_FAMILIEN, damit GPT Image immer zuerst rechnet.
   const aktiveModelle = useMemo(
     () => GEN_FAMILIEN.filter((f) => aktiveFamilien.includes(f.id)).map((f) => familienModell[f.id]),
@@ -1539,6 +1539,7 @@ function JobPanel({
           <GeneratedImage imageDataUrl={generatedImage} status={generationStatus}
             error={generationError} prompt={prompt} activeModel={generatedModel}
             model={selectedModel} aspectRatio={selectedAspectRatio}
+            onBildErsetzen={(url) => setGeneratedImage(url)}
             onClear={() => {
               setGeneratedImage(null)
               setGeneratedModel(undefined)
@@ -1859,7 +1860,7 @@ function JobPanel({
               <span className="flex flex-col">
                 <span className="text-xs font-sans font-medium text-ink-700">Freigestellt ausgeben</span>
                 <span className="text-[10px] font-sans text-ink-400 leading-snug">
-                  Transparenter Hintergrund. Nur gpt-image-2.5 kann das, und nur in
+                  Transparenter Hintergrund. Können gpt-image-2.5 und Nano Banana 3, und nur in
                   PNG oder WebP — JPEG hat keinen Alphakanal, dort wird auf PNG gewechselt.
                 </span>
               </span>
@@ -2068,7 +2069,7 @@ function AppMain({ userEmail, authEnabled, onLogout }: { userEmail: string | nul
   const [quickPrompt, setQuickPrompt] = useState('')
   const [quickFamilie, setQuickFamilie] = useState<GenFamilie>(familieVon(STANDARD_MODELL))
   const [quickFamilienModell, setQuickFamilienModell] = useState<Record<GenFamilie, GenModel>>(
-    { gpt: STANDARD_GPT, nano: 'nb21' })
+    { gpt: STANDARD_GPT, nano: STANDARD_NANO })
   const quickModel = quickFamilienModell[quickFamilie]
   const [quickResolution, setQuickResolution] = useState<'1K' | '2K' | '4K' | 'auto'>('2K')
   const [quickAspectRatio, setQuickAspectRatio] = useState('1:1')
