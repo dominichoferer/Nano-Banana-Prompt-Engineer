@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 // ── Ebenen (Nano Banana 3) ──────────────────────────────────────────────────
 //
@@ -25,7 +25,8 @@ interface Ebene {
 }
 
 interface Props {
-  imageDataUrl: string
+  /** Fehlt es, lädt man im Baustein selbst ein Bild hoch. */
+  imageDataUrl?: string
   /** Setzt das zusammengesetzte Bild als neues Ergebnis. */
   onUebernehmen?: (url: string) => void
 }
@@ -92,12 +93,62 @@ function aufLeinwand(d: { bild: string; x: number; y: number; breite: number; ho
     breite: Math.round(d.breite * sx), hoehe: Math.round(d.hoehe * sy) }
 }
 
+function pixel(c: HTMLCanvasElement): ImageData {
+  return c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
+}
+
+/**
+ * Original-Pixel behalten: Das Modell liefert nur noch die Masken. Jede
+ * Vordergrund-Ebene bekommt die Farben aus dem Original (ihr Alphakanal
+ * bleibt), und der Hintergrund ist überall das Original — KI-Füllung nur
+ * dort, wo ein Element davor steht. Zusammengesetzt ergibt das wieder das
+ * Original; verändert ist nur, was hinter den Elementen verborgen war.
+ */
+async function mitOriginalPixeln(ebenen: Ebene[], original: string, w: number, h: number): Promise<Ebene[]> {
+  const orig = document.createElement('canvas')
+  orig.width = w; orig.height = h
+  orig.getContext('2d')!.drawImage(await ladeBild(original), 0, 0, w, h)
+  const o = pixel(orig).data
+
+  // Deckung aller Vordergrund-Ebenen je Pixel (0–255).
+  const deckung = new Uint8ClampedArray(w * h)
+  const vorne: Ebene[] = []
+  for (const e of ebenen.slice(1)) {
+    const c = await male([e], w, h)
+    const bild = pixel(c)
+    const d = bild.data
+    for (let i = 0; i < w * h; i++) {
+      const a = d[i * 4 + 3]
+      if (a > deckung[i]) deckung[i] = a
+      d[i * 4] = o[i * 4]; d[i * 4 + 1] = o[i * 4 + 1]; d[i * 4 + 2] = o[i * 4 + 2]
+    }
+    c.getContext('2d')!.putImageData(bild, 0, 0)
+    vorne.push({ ...e, bild: c.toDataURL('image/png'), x: 0, y: 0, breite: w, hoehe: h })
+  }
+
+  const c = await male([ebenen[0]], w, h)
+  const bild = pixel(c)
+  const d = bild.data
+  for (let i = 0; i < w * h; i++) {
+    const a = deckung[i] / 255
+    for (let k = 0; k < 3; k++) d[i * 4 + k] = o[i * 4 + k] * (1 - a) + d[i * 4 + k] * a
+    d[i * 4 + 3] = 255
+  }
+  c.getContext('2d')!.putImageData(bild, 0, 0)
+  return [{ ...ebenen[0], bild: c.toDataURL('image/png'), x: 0, y: 0, breite: w, hoehe: h }, ...vorne]
+}
+
 function standardName(i: number): string {
   return i === 0 ? 'Hintergrund' : `Ebene ${i}`
 }
 
-export default function EbenenStudio({ imageDataUrl, onUebernehmen }: Props) {
-  const [offen, setOffen] = useState(false)
+export default function EbenenStudio({ imageDataUrl: vorgabe, onUebernehmen }: Props) {
+  const [offen, setOffen] = useState(!vorgabe)
+  const [hochgeladen, setHochgeladen] = useState<string | null>(null)
+  const imageDataUrl = vorgabe ?? hochgeladen
+  // Standard: Vom Original wird nichts neu gemalt, nur die verdeckten Stellen.
+  const [originalTreu, setOriginalTreu] = useState(true)
+  const [sekunden, setSekunden] = useState(0)
   const [anzahl, setAnzahl] = useState<3 | 4 | 5 | 6>(4)
   const [hinweis, setHinweis] = useState('')
   // Lokal 2K; im Betrieb (Vercel) passt 2K meist nicht durch die 4,5-MB-Grenze.
@@ -112,10 +163,29 @@ export default function EbenenStudio({ imageDataUrl, onUebernehmen }: Props) {
   const [anweisung, setAnweisung] = useState('')
   const [svg, setSvg] = useState<string | null>(null)
 
+  // Mitlaufende Sekunden, damit man sieht, dass noch gerechnet wird.
+  useEffect(() => {
+    if (!laeuft) return
+    setSekunden(0)
+    const t = setInterval(() => setSekunden((s) => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [laeuft])
+
+  const ladeHoch = (datei?: File) => {
+    if (!datei) return
+    const leser = new FileReader()
+    leser.onload = () => {
+      setHochgeladen(leser.result as string)
+      setEbenen([]); setAuswahl(null); setSvg(null); setFehler(null)
+    }
+    leser.readAsDataURL(datei)
+  }
+
   const gewaehlt = ebenen.find((e) => e.id === auswahl) ?? null
   const sichtbare = useMemo(() => ebenen.filter((e) => e.sichtbar), [ebenen])
 
   const zerlege = async (art: 'png' | 'svg') => {
+    if (!imageDataUrl) return
     setLaeuft(art === 'svg' ? 'SVG wird erstellt…' : 'Wird in Ebenen zerlegt…')
     setFehler(null)
     try {
@@ -136,9 +206,11 @@ export default function EbenenStudio({ imageDataUrl, onUebernehmen }: Props) {
         setSvg(d.svg)
         return
       }
-      const neu: Ebene[] = (d.ebenen as Array<Omit<Ebene, 'id' | 'name' | 'sichtbar'>>)
+      let neu: Ebene[] = (d.ebenen as Array<Omit<Ebene, 'id' | 'name' | 'sichtbar'>>)
         .map((e, i) => ({ ...e, id: Date.now() + i, name: standardName(i), sichtbar: true }))
-      setLeinwand([d.breite ?? neu[0].breite, d.hoehe ?? neu[0].hoehe])
+      const lw = d.breite ?? neu[0].breite, lh = d.hoehe ?? neu[0].hoehe
+      if (originalTreu) neu = await mitOriginalPixeln(neu, imageDataUrl, lw, lh)
+      setLeinwand([lw, lh])
       setEbenen(neu)
       setAuswahl(neu[1]?.id ?? neu[0]?.id ?? null)
     } catch (e) {
@@ -281,7 +353,7 @@ export default function EbenenStudio({ imageDataUrl, onUebernehmen }: Props) {
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3l9 5-9 5-9-5 9-5zm-9 9l9 5 9-5m-18 4l9 5 9-5" />
         </svg>
-        In Ebenen zerlegen &amp; bearbeiten — Nano Banana 3
+        {vorgabe ? 'In Ebenen zerlegen & bearbeiten' : 'Eigenes Bild in Ebenen zerlegen'} — Nano Banana 3
         <svg className={`w-3.5 h-3.5 transition-transform duration-200 ${offen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
         </svg>
@@ -300,6 +372,29 @@ export default function EbenenStudio({ imageDataUrl, onUebernehmen }: Props) {
 
           {ebenen.length === 0 && (
             <>
+              {!vorgabe && (
+                <label className="flex items-center gap-3 cursor-pointer bg-white border border-dashed border-cream-300 hover:border-heron-400 rounded-xl p-3">
+                  {hochgeladen
+                    ? <img src={hochgeladen} alt="" className="w-14 h-14 object-cover rounded-lg" />
+                    : <span className="w-14 h-14 rounded-lg bg-cream-100 flex items-center justify-center text-ink-400 text-xl">+</span>}
+                  <span className="text-xs font-sans text-ink-600">
+                    {hochgeladen ? 'Anderes Bild wählen' : 'Bild hochladen (JPG, PNG, WebP)'}
+                  </span>
+                  <input type="file" accept="image/*" className="hidden" disabled={!!laeuft}
+                    onChange={(e) => { ladeHoch(e.target.files?.[0]); e.target.value = '' }} />
+                </label>
+              )}
+              <label className="flex items-start gap-3 cursor-pointer bg-white border border-cream-200 rounded-xl p-3">
+                <input type="checkbox" checked={originalTreu} onChange={(e) => setOriginalTreu(e.target.checked)}
+                  disabled={!!laeuft} className="mt-0.5 accent-heron-500" />
+                <span className="flex flex-col">
+                  <span className="text-xs font-sans font-medium text-ink-700">Original-Pixel behalten</span>
+                  <span className="text-[10px] font-sans text-ink-400 leading-snug">
+                    Die Elemente werden aus dem Originalbild ausgeschnitten, nicht neu gemalt. Die KI füllt
+                    nur auf, was hinter ihnen verdeckt war — übereinander ergibt das wieder exakt das Original.
+                  </span>
+                </span>
+              </label>
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <span className="label-section">Anzahl Ebenen</span>
                 <div className="bg-cream-100 rounded-xl p-1 flex gap-1">
@@ -331,15 +426,20 @@ export default function EbenenStudio({ imageDataUrl, onUebernehmen }: Props) {
                   className="input-field text-sm" />
               </div>
               <div className="flex gap-2">
-                <button onClick={() => zerlege('png')} disabled={!!laeuft} className="btn-primary flex-1 py-3 text-sm">
-                  {laeuft ?? 'In Ebenen zerlegen'}
+                <button onClick={() => zerlege('png')} disabled={!!laeuft || !imageDataUrl} className="btn-primary flex-1 py-3 text-sm">
+                  {laeuft ? `${laeuft} ${sekunden} s` : 'In Ebenen zerlegen'}
                 </button>
-                <button onClick={() => zerlege('svg')} disabled={!!laeuft}
+                <button onClick={() => zerlege('svg')} disabled={!!laeuft || !imageDataUrl}
                   title="Eine SVG-Datei mit Gruppen und echten Texten — für Grafiken, Logos, Plakate"
                   className="btn-secondary py-3 px-4 text-sm">
                   Als SVG
                 </button>
               </div>
+              {laeuft && (
+                <p className="text-[11px] font-sans text-ink-400 text-center">
+                  Dauert meist 30–90 Sekunden{aufloesung === '2K' ? ' — mit 1K geht es schneller' : ''}.
+                </p>
+              )}
               {svg && (
                 <div className="flex items-center justify-between gap-2 bg-white border border-cream-200 rounded-xl px-3 py-2">
                   <span className="text-xs font-sans text-ink-600">SVG fertig ({Math.round(svg.length / 1024)} KB)</span>
@@ -373,7 +473,7 @@ export default function EbenenStudio({ imageDataUrl, onUebernehmen }: Props) {
                 ))}
                 {laeuft && (
                   <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
-                    <span className="text-xs font-sans font-semibold text-heron-700">{laeuft}</span>
+                    <span className="text-xs font-sans font-semibold text-heron-700">{laeuft} {sekunden} s</span>
                   </div>
                 )}
               </div>

@@ -114,7 +114,9 @@ export async function zerlegeInEbenen(req: Request, res: Response) {
         format: { aspect_ratio, image_size, mime_type: art === 'png' ? 'image/png' : undefined },
         generationConfig: art === 'svg'
           ? { image_config: { task: 'svg_layering' }, thinking_level: 'medium' }
-          : { thinking_level: 'high' },
+          // „high" brauchte über eine Minute. Die Pixeltreue holt ohnehin der
+          // Browser nach (Original-Pixel behalten), deshalb reicht „medium".
+          : { thinking_level: 'medium' },
         signal: abortController.signal,
       })
 

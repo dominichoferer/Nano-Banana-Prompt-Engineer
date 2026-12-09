@@ -14,6 +14,7 @@ import type { SchattenArt } from './schatten'
 import { SCHATTEN_ARTEN, schattenAusAuftrag, willFreigestellt } from './schatten'
 import type { SchattenQuelle } from './produkt'
 import SchattenStudio from './components/SchattenStudio'
+import EbenenStudio from './components/EbenenStudio'
 import { baueVolltext } from './volltext'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`
@@ -2066,6 +2067,7 @@ function AppMain({ userEmail, authEnabled, onLogout }: { userEmail: string | nul
   const [jobs, setJobs] = useState<number[]>([Date.now()])
   const [aktiverJob, setAktiverJob] = useState<number | null>(null)
   const [quickOpen, setQuickOpen] = useState(false)
+  const [ebenenOpen, setEbenenOpen] = useState(false)
   const [quickPrompt, setQuickPrompt] = useState('')
   const [quickFamilie, setQuickFamilie] = useState<GenFamilie>(familieVon(STANDARD_MODELL))
   const [quickFamilienModell, setQuickFamilienModell] = useState<Record<GenFamilie, GenModel>>(
@@ -2205,6 +2207,14 @@ function AppMain({ userEmail, authEnabled, onLogout }: { userEmail: string | nul
               </svg>
               Quick Generate
             </button>
+            <button onClick={() => setEbenenOpen((o) => !o)}
+              title="Eigenes Bild hochladen und in Ebenen zerlegen"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-sans font-medium transition-all duration-150 ${ebenenOpen ? 'bg-heron-500 text-white border-heron-500' : 'bg-white text-ink-500 border-cream-200 hover:border-heron-300 hover:text-heron-600 shadow-card'}`}>
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3l9 5-9 5-9-5 9-5zm-9 9l9 5 9-5m-18 4l9 5 9-5" />
+              </svg>
+              Ebenen
+            </button>
             {authEnabled && userEmail && (
               <button onClick={onLogout} title={`Abmelden (${userEmail})`}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border bg-white text-ink-400 border-cream-200 hover:border-red-300 hover:text-red-500 shadow-card text-xs font-sans font-medium transition-all duration-150">
@@ -2237,6 +2247,13 @@ function AppMain({ userEmail, authEnabled, onLogout }: { userEmail: string | nul
       {/* Feste Breite: Es ist immer nur ein Auftrag offen, die Seite soll beim
           Reiterwechsel nicht springen. */}
       <main className="max-w-4xl mx-auto w-full px-5 py-8 flex flex-col gap-6">
+
+        {/* Eigenes Bild in Ebenen zerlegen — ohne vorher zu generieren */}
+        {ebenenOpen && (
+          <div className="card p-5 animate-slide-up">
+            <EbenenStudio />
+          </div>
+        )}
 
         {/* Quick Generator */}
         {quickOpen && (
